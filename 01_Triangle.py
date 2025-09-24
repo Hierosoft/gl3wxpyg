@@ -89,18 +89,9 @@ class MyCanvasBase(glcanvas.GLCanvas):
         disp_attrs.EndList()
         glcanvas.GLCanvas.__init__(self, parent, disp_attrs, -1)
 
-        # Context attributes
-        # I'm not certain if this settings do anything here
-        cxt_attrs = glcanvas.GLContextAttrs()
-        cxt_attrs.PlatformDefaults().CoreProfile().MajorVersion(3).MinorVersion(3).EndList()
-        self.wx_context = glcanvas.GLContext(self, ctxAttrs=cxt_attrs)
-        self.SetCurrent(self.wx_context)
-        # Feed the wx context to pyglet by giving it the currently activated context
-        self.pyg_context = pyglet.gl.Context(pyglet.gl.current_context)
-        # pyglet needs have a canvas so we define our new wx canvas
-        self.pyg_context.canvas = self
-        self.pyg_context.set_current()
-
+        self.wx_context = None  # Defer context creation
+        # (avoid "wx._core.wxAssertionError: C++ assertion ""xid"" failed at ./src/unix/glx11.cpp(584) in SetCurrent(): window must be shown" on linux)
+        self.pyg_context = None
         self.init = False
         self.parent = parent
         self.status_text = status_text
@@ -130,11 +121,30 @@ class MyCanvasBase(glcanvas.GLCanvas):
     def do_set_viewport(self):
         size = self.size = self.GetClientSize() * self.GetContentScaleFactor()
         self.aspect = size.width / size.height
-        self.SetCurrent(self.wx_context)
-        glViewport(0, 0, size.width, size.height)
+        # Only set context and viewport if context is initialized
+        if self.wx_context:
+            self.SetCurrent(self.wx_context)
+            glViewport(0, 0, size.width, size.height)
 
     def on_paint(self, event):
+
+        # Context attributes
+        # I'm not certain if this settings do anything here
+
+        # Feed the wx context to pyglet by giving it the currently activated context
+        self.pyg_context = pyglet.gl.Context(pyglet.gl.current_context)
+        # pyglet needs have a canvas so we define our new wx canvas
+        self.pyg_context.canvas = self
+        self.pyg_context.set_current()
+
+        if not self.wx_context:
+            # Context attributes
+            # Create context here, when window is shown
+            cxt_attrs = glcanvas.GLContextAttrs()
+            cxt_attrs.PlatformDefaults().CoreProfile().MajorVersion(3).MinorVersion(3).EndList()
+            self.wx_context = glcanvas.GLContext(self, ctxAttrs=cxt_attrs)
         self.SetCurrent(self.wx_context)
+
         if not self.init:
             self.init_gl(self.status_text)
             self.init = True
@@ -167,6 +177,13 @@ class Canvas(MyCanvasBase):
         self.triangle = None
 
         # Background colour
+        # Feed the wx context to pyglet by giving it the currently activated context
+        # Set up pyglet context after wx context is set
+        # pyglet needs have a canvas so we define our new wx canvas
+        self.pyg_context = pyglet.gl.Context(pyglet.gl.current_context)
+        self.pyg_context.canvas = self
+        self.pyg_context.set_current()
+
         COL_BG = (96, 147, 172)
         glClearColor(COL_BG[0] / 255, COL_BG[1] / 255, COL_BG[2] / 255, 1)
 
@@ -219,7 +236,7 @@ class Canvas(MyCanvasBase):
             Returns:
                 A handle to the compiled shader object
         '''
-        with open(filepath,'r', encoding='utf-8') as f:
+        with open(filepath, 'r', encoding='utf-8') as f:
             shader_src = f.read()
 
         b_src = shader_src.encode('utf-8')
@@ -285,14 +302,14 @@ class OpenGLDemoWindow(wx.Frame):
     '''Creates the basic window with UI elements that hosts the glcanvas'''
     def __init__(self):
         super().__init__(parent=None,
-        				  title='OpenGL 01: Triangle',
-        				  size = (480, 390))
+                         title='OpenGL 01: Triangle',
+                         size=(480, 390))
 
         topsizer = wx.BoxSizer(wx.VERTICAL)
         footer_sizer = wx.BoxSizer(wx.HORIZONTAL)
 
         fps_status = wx.StaticText(self, -1, "Frametime will be shown here.",
-                                   style = wx.ST_ELLIPSIZE_END)
+                                   style=wx.ST_ELLIPSIZE_END)
         footer_sizer.Add(fps_status, 1, wx.ALL, 12)
         footer_sizer.AddStretchSpacer(1)
 
@@ -313,6 +330,7 @@ class OpenGLDemoWindow(wx.Frame):
         '''Clean up before closing the window'''
         self.canvas.destroy()
         self.Close()
+
 
 if __name__ == '__main__':
     app = wx.App()
